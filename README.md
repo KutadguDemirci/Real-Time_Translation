@@ -1,41 +1,62 @@
 # Local Real-Time Translation
 
-Cross-platform, local-first spoken translation for French ↔ English on macOS and Windows. The first implementation is deliberately modular: a streaming recognizer produces provisional text, a short phrase boundary commits stable text, a direction-specific translator converts it, and local TTS speaks the result.
+Speak into a microphone and hear the translation in your chosen language. The desktop app runs speech recognition, translation, and voice synthesis locally. Live translation runs on Apple Silicon Macs.
 
-This repository is an implementation scaffold. The Python modules describe the responsibilities and contracts, while `docs/implementation_plan.md` is the end-to-end build checklist. No model weights are included. The user places model files on the computer; the app validates the local manifest and never needs a hosted inference service.
+## Quick start on Mac
 
-## First-version behavior
+Use **Python 3.11 with Tkinter**. Run this once from the repository root to install the app and download the models.
 
-- The user chooses French or English as the spoken language. The target language is the other one.
-- Microphone audio is processed locally. Live ASR partials may be displayed, but are not translated or spoken until a phrase is committed.
-- A voice activity detector and endpointing policy commit a phrase after a configurable pause. The initial pause threshold is a tuning parameter, not a claim about achieved latency.
-- The desktop UI shows a per-phrase latency breakdown from microphone-frame backlog through ASR, translation, synthesis, and playback. Its end-of-speech wait defaults to 800 ms; longer waits help keep clauses together when speakers pause mid-sentence.
-- Translation and TTS run in order. Playback queues phrase audio so phrases do not overlap or reorder.
-- CPU inference is the required baseline. Hardware detection selects a compatible runtime profile; acceleration is optional and may fall back to CPU.
-- Raw audio is not persisted by default. Logs contain operational timings and errors, not audio or full transcripts unless the user explicitly enables diagnostic capture.
-- Once the models are installed locally, live translation has no network dependency.
+```bash
+python3.11 -m venv .venv &&
+source .venv/bin/activate &&
+python -m pip install -e '.[audio,inference,translation,tts,qwen-asr]' &&
+python models/install_qwen_tts_mlx_runtime.py &&
+python models/fetch_models.py &&
+python models/fetch_translation_models.py &&
+python models/fetch_qwen_asr.py &&
+python models/fetch_qwen_tts_mlx.py
+```
 
-## Repository map
+Start the app from the repository root.
 
-See `docs/architecture.md` for the component diagram and data flow, `docs/implementation_plan.md` for the ordered build plan, and `docs/model_licenses.md` for the required license audit. Each Python file contains module-level comments describing the implementation expected there.
+```bash
+REAL_TIME_TRANSLATION_MODEL_DIR="$PWD/models/local" .venv/bin/local-translator
+```
 
-## Local model assets
+Allow microphone access when macOS asks. The first setup downloads several models, including a roughly 2 GB TTS checkpoint. Subsequent sessions can run offline.
 
-Model files are intentionally kept outside source control. Create the model folders shown in `models/README.md` under the per-user model directory (or set `REAL_TIME_TRANSLATION_MODEL_DIR`), copy the chosen ASR, translation, and TTS assets into them, and fill in `manifest.yaml` with exact model revisions, file paths, checksums, and license metadata. The model resolver checks file hashes and reports missing or invalid assets before they are loaded.
+## Live translation
 
-The app can use Sherpa-ONNX or optional Qwen3-ASR for local speech recognition. Qwen uses its native streaming API through vLLM where available; elsewhere it transcribes the complete VAD phrase at the endpoint and therefore does not show interim partials. Both paths commit one final whole-phrase transcript before translation. The two Helsinki-NLP OPUS-MT directions provide translation, and local Piper provides TTS. TTS loads one configured voice for the selected target language and retains it until the language changes. Exact voice files and their individual licenses still need to be selected and audited.
+![Live English-to-Mandarin translation showing the original phrases and translated messages](docs/screenshots/local-translator.png)
 
-Install the runtime groups with `pip install -e .[audio,inference,translation,tts]`. To enable Qwen3-ASR's phrase mode, add `qwen-asr` to that extra list. To install Qwen's vLLM-backed streaming runtime on Linux, use `pip install -e ".[qwen-asr-streaming]"`; vLLM does not support Windows natively, so Windows uses whole-phrase Qwen transcription. PyTorch inference prefers CUDA, then Apple MPS, then CPU. ONNX Runtime inference prefers CUDA, then Apple CoreML on macOS, then CPU fallback. Piper voices are local model assets; install the exact `.onnx` and adjacent `.onnx.json` files and configure their paths before use. Run `python models/fetch_models.py` to download the pinned starter set and write its local manifest, then optionally run `python models/fetch_qwen_asr.py`; see `models/README.md` for model setup.
+1. In **Configuration**, choose the spoken and output languages, microphone, and speakers.
+2. Choose **Qwen3-ASR** for any supported input language or **Sherpa-ONNX** for English and French.
+3. Click **Start listening**. Speak, then pause to let the app translate and play the phrase.
 
-## Development environment
+Input supports English, French, Turkish, German, Spanish, Italian, and Mandarin Chinese. Speech output supports all of those languages except Turkish.
 
-The eventual application targets Python 3.11 or newer, macOS and Windows x64/arm64 as supported by the selected dependency wheels. `pyproject.toml` records the dependency groups and developer commands. Create an isolated environment and install the project in editable mode after implementation dependencies have been selected. Use `docs/platform_support.md` for platform-specific checks.
+The app commits a phrase after a pause. You can adjust this with **End of speech wait**, which defaults to 800 ms. Once translation is ready, Qwen3-TTS streams the audio so playback can begin while the rest of the phrase is being generated. Open a translated message to compare **TTS first chunk** with **TTS total**.
 
-## User settings
+### Configuration
 
-Non-secret preferences are stored as YAML in the per-user config directory: `%APPDATA%\\LocalRealTimeTranslation` on Windows, `~/Library/Application Support/LocalRealTimeTranslation` on macOS, or `$XDG_CONFIG_HOME/local-realtime-translation` (default `~/.config/local-realtime-translation`) on Linux. The file is `settings.yaml`. Set `REAL_TIME_TRANSLATION_CONFIG_DIR` to override the directory or `REAL_TIME_TRANSLATION_SETTINGS_FILE` to select a specific file. Settings default safely when the file or an individual value is missing or invalid. The desktop saves the language, ASR engine/context, endpoint pause, and selected audio devices when it closes.
+![Expanded Configuration panel showing the English input, Mandarin output, Qwen3-ASR, and audio controls](docs/screenshots/configuration.png)
 
-## Privacy and failure behavior
+With **Qwen3-ASR**, use **Vocabulary / context** to give recognition a hint about names or specialist terms.
 
-The app must clearly show microphone, model, and inference status. Missing models, unsupported devices, unavailable audio devices, and inference errors should be actionable UI states. Model discovery/validation may read local files; the runtime pipeline must not upload audio or transcript data. Network access is reserved for a separately invoked model acquisition process, if one is added later.
+## Voice Studio
 
+![Voice Studio with voice selection, recording, and audition controls](docs/screenshots/voice-studio.png)
+
+Choose **Agent** or **Cartoon** to use a preset, or record or import a WAV, name it, and save it as a voice profile. You can leave the transcript blank. Select your profile, confirm permission to use the voice, and click **Generate sample** to hear your audition text in the selected speech language. The selected voice also applies to live translation.
+
+**Speech variation** controls how much the delivery can vary, on a scale from 0.1 to 1.0. The app plays Voice Studio samples after generation finishes.
+
+## Speaker-only voice conditioning
+
+Qwen3-TTS extracts a fixed-size speaker embedding from the reference audio and caches it locally. It profiles longer recordings in chunks, then reuses the resulting embedding for each sample and live phrase. Model startup verifies the downloaded assets against the local manifest. Saved voice recordings and embeddings are stored on the device.
+
+## Development
+
+Run the test suite with `.venv/bin/python -m unittest discover -s tests -v`. See the [architecture](docs/architecture.md), [platform notes](docs/platform_support.md), [model setup](models/README.md), and [model licences](docs/model_licenses.md) for more detail.
+
+On macOS, settings are stored in `~/Library/Application Support/LocalRealTimeTranslation/settings.yaml`. Use `REAL_TIME_TRANSLATION_CONFIG_DIR` or `REAL_TIME_TRANSLATION_SETTINGS_FILE` to override that location.
