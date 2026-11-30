@@ -10,17 +10,24 @@ from .manifest import ModelAsset, ModelManifest, load_manifest, validate_manifes
 
 
 def default_model_dir() -> Path:
-    """Return the platform's per-user model directory, honoring a user override."""
+    """Prefer the override or per-user manifest, then the checkout's downloaded assets."""
     override = os.environ.get("REAL_TIME_TRANSLATION_MODEL_DIR")
     if override:
         return Path(override).expanduser().resolve()
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-        return base / "LocalRealTimeTranslation" / "models"
-    if __import__("sys").platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "LocalRealTimeTranslation" / "models"
-    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    return base / "local-realtime-translation" / "models"
+        user_models = base / "LocalRealTimeTranslation" / "models"
+    elif __import__("sys").platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+        user_models = base / "LocalRealTimeTranslation" / "models"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+        user_models = base / "local-realtime-translation" / "models"
+
+    checkout_models = Path(__file__).resolve().parents[3] / "models" / "local"
+    if not (user_models / "manifest.yaml").is_file() and (checkout_models / "manifest.yaml").is_file():
+        return checkout_models
+    return user_models
 
 
 @dataclass(frozen=True, slots=True)

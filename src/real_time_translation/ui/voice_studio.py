@@ -23,6 +23,7 @@ from real_time_translation.tts.voice_profiles import VoiceProfile, VoiceProfileS
 
 logger = logging.getLogger(__name__)
 MAX_RECORDING_SECONDS = 300
+MAX_SPEECH_VARIATION = 1.0
 REFERENCE_LANGUAGES = {
     "English": "en", "French": "fr", "Turkish": "tr", "German": "de",
     "Spanish": "es", "Italian": "it", "Chinese (Mandarin)": "zh",
@@ -95,7 +96,7 @@ class VoiceStudio:
         self.voice = tk.StringVar()
         self.voice_name = tk.StringVar(value="")
         self.reference_name = tk.StringVar(value="No recording selected")
-        self.temperature = tk.DoubleVar(value=settings.tts_temperature)
+        self.temperature = tk.DoubleVar(value=min(settings.tts_temperature, MAX_SPEECH_VARIATION))
         self.consent = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Ready. Record up to five minutes; transcription stays on this device.")
 
@@ -140,7 +141,7 @@ class VoiceStudio:
         record_frame = ttk.LabelFrame(outer, text="Create a voice from your recording", padding=(10, 8))
         record_frame.pack(fill="x", pady=(0, 10))
         ttk.Label(record_frame,
-                  text="Speak naturally for up to 5 minutes. The full recording is used for cloning; longer reference audio can increase synthesis time. Clear speech and low background noise help most.",
+                  text="Record clear speech for up to 5 minutes. The app builds a voice profile once and reuses it for each sample or translated phrase.",
                   style="StudioBody.TLabel", wraplength=730).pack(anchor="w", pady=(0, 7))
         controls = ttk.Frame(record_frame)
         controls.pack(fill="x", pady=(0, 6))
@@ -196,7 +197,9 @@ class VoiceStudio:
         self.target_language_box.pack(side="left", padx=8)
         self.target_language_box.bind("<<ComboboxSelected>>", self._target_language_selected)
         ttk.Label(settings_row, text="Speech variation", style="StudioBody.TLabel").pack(side="left", padx=(14, 3))
-        self.temperature_scale = ttk.Scale(settings_row, from_=0.1, to=1.5, variable=self.temperature)
+        self.temperature_scale = ttk.Scale(
+            settings_row, from_=0.1, to=MAX_SPEECH_VARIATION, variable=self.temperature,
+        )
         self.temperature_scale.pack(side="left", fill="x", expand=True, padx=5)
         self.temperature_label = ttk.Label(settings_row, text=f"{self.temperature.get():.1f}", width=4)
         self.temperature_label.pack(side="left")

@@ -103,7 +103,7 @@ class Qwen3MLXAdapterTests(unittest.TestCase):
         )
 
     def tearDown(self) -> None:
-        self.adapter.unload()
+        self.adapter.close()
         self.temporary.cleanup()
 
     def test_uses_cached_speaker_without_reference_tokens_and_keeps_target_language(self) -> None:
@@ -158,6 +158,23 @@ class Qwen3MLXAdapterTests(unittest.TestCase):
         self.assertEqual(BUILT_IN_VOICES, {"voice_1": "Agent", "voice_2": "Cartoon"})
         self.assertEqual(set(SUPPORTED_TTS_LANGUAGES),
                          {"en", "fr", "de", "it", "pt", "es", "zh", "ja", "ko", "ru"})
+
+    def test_audio_only_voice_survives_session_restart_and_is_cleaned_up_on_close(self) -> None:
+        self.adapter.set_custom_reference(self.custom)
+        self.adapter.set_default_options(SynthesisOptions(voice_id="custom"))
+        self.adapter.load("en")
+        self.adapter.unload()
+        self.assertFalse(self.adapter.loaded)
+
+        self.adapter.load("en")
+        self.assertTrue(list(self.adapter.synthesize_stream("Hello again.")))
+        self.assertEqual(len(self.model.encoder_calls), 1)
+
+        private_path = self.adapter._custom_reference
+        assert private_path is not None
+        self.adapter.close()
+        self.assertFalse(private_path.exists())
+        self.assertTrue(self.custom.exists())
 
     def test_reference_audio_validation_still_applies(self) -> None:
         bad = self.root / "short.wav"

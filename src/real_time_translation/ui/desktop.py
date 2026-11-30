@@ -100,6 +100,7 @@ class DesktopApp:
         self._expanded_phrases: set[str] = set()
         self._configuration_expanded = True
         self._configuration_height = 282
+        self._configuration_resize_after: str | None = None
         self._conversation_render_after: str | None = None
         self._last_conversation_width = 0
         self._wallpaper_position_after: str | None = None
@@ -325,15 +326,10 @@ class DesktopApp:
 
     def _toggle_configuration(self) -> None:
         self._configuration_expanded = not self._configuration_expanded
-        self.config_panel.itemconfigure(
-            self.config_header,
-            text="Configuration",
-        )
-        if self._configuration_expanded:
-            self.config_panel.itemconfigure("config-content", state="normal")
-        else:
-            self.config_panel.itemconfigure("config-content", state="hidden")
-        self._animate_configuration_height(282 if self._configuration_expanded else 40)
+        state = "normal" if self._configuration_expanded else "hidden"
+        self.config_panel.itemconfigure("config-content", state=state)
+        if self._configuration_resize_after is None:
+            self._animate_configuration_height()
 
     def _click_configuration_header(self, event: tk.Event) -> str | None:
         if event.y <= 38:
@@ -341,8 +337,10 @@ class DesktopApp:
             return "break"
         return None
 
-    def _animate_configuration_height(self, target: int) -> None:
-        current = max(40, self.config_panel.winfo_height())
+    def _animate_configuration_height(self) -> None:
+        self._configuration_resize_after = None
+        target = 282 if self._configuration_expanded else 40
+        current = self._configuration_height
         if self._reduced_motion:
             current = target
         elif current < target:
@@ -350,10 +348,9 @@ class DesktopApp:
         elif current > target:
             current = max(target, current - max(12, (current - target) // 4))
         self._configuration_height = current
-        self.config_panel.configure(height=current)
         self._layout_surface()
         if current != target:
-            self.root.after(16, lambda: self._animate_configuration_height(target))
+            self._configuration_resize_after = self.root.after(16, self._animate_configuration_height)
 
     def _layout_configuration(self, event: tk.Event | None = None) -> None:
         width = event.width if event else self.config_panel.winfo_width()
@@ -422,9 +419,8 @@ class DesktopApp:
         margin = min(36, max(16, width * 0.04))
         panel_width = max(300, width - margin * 2)
         self.surface.coords(self._config_window, margin, 24)
-        self.surface.itemconfigure(self._config_window, width=panel_width)
         config_height = self._configuration_height
-        self.config_panel.configure(width=panel_width, height=config_height)
+        self.surface.itemconfigure(self._config_window, width=panel_width, height=config_height)
         config_bottom = 24 + config_height
         footer_height = 58
         bottom = height - footer_height - 18
@@ -1001,11 +997,11 @@ class DesktopApp:
                     self.coordinator.stop()
                 finally:
                     if self.synthesizer is not None:
-                        self.synthesizer.unload()
+                        self.synthesizer.close()
             self._worker = threading.Thread(target=shutdown, name="desktop-session-close", daemon=True)
             self._worker.start()
         elif self.synthesizer is not None:
-            threading.Thread(target=self.synthesizer.unload, name="tts-close", daemon=True).start()
+            threading.Thread(target=self.synthesizer.close, name="tts-close", daemon=True).start()
         if self.voice_studio is not None:
             self.voice_studio.close()
         self.root.destroy()

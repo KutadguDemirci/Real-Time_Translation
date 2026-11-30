@@ -193,12 +193,18 @@ class Qwen3MLXSynthesizer:
                 raise RuntimeError("Qwen3-TTS returned no usable audio.")
 
     def unload(self) -> None:
+        """Release model weights between sessions while keeping the selected voice."""
         with self._lock:
-            self.clear_custom_reference()
             self._model = None
             self._embeddings = None
             self._target_lang = None
             gc.collect()
+
+    def close(self) -> None:
+        """Release the model and the private reference copy at application shutdown."""
+        with self._lock:
+            self.clear_custom_reference()
+            self.unload()
 
     def _speaker_embedding(self, voice_id: str) -> Any:
         assert self._model is not None and self._embeddings is not None
